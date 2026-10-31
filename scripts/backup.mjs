@@ -52,7 +52,7 @@ try {
     tables = (await client.query("select schemaname, tablename from pg_tables where schemaname in ('public', 'drizzle') order by schemaname, tablename")).rows;
     counts = [];
     for (const table of tables) counts.push(Number((await client.query(`select count(*) as count from ${quote(table.schemaname)}.${quote(table.tablename)}`)).rows[0].count));
-    await run(['run', '--rm', '--network', 'host', '-e', 'PGDATABASE', 'postgres:18', 'pg_dump', '--format=custom', '--schema=public', '--schema=drizzle', '--no-owner', '--no-acl', `--snapshot=${snapshot}`], { ...process.env, PGDATABASE: source }, { output: dump });
+    await run(['run', '--rm', '--network', 'host', 'postgres:18', 'pg_dump', '--format=custom', '--schema=public', '--schema=drizzle', '--no-owner', '--no-acl', `--snapshot=${snapshot}`, `--dbname=${source}`], process.env, { output: dump });
     await client.query('commit');
   } finally { client.release(); }
   const plain = await readFile(dump);
