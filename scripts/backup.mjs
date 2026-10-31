@@ -32,15 +32,15 @@ function run(args, env = process.env, { input, output } = {}) {
     let diagnostic = '';
     child.stderr.on('data', data => { diagnostic = (diagnostic + data.toString()).slice(-8000); });
     const transfers = [];
-    if (input) transfers.push(pipeline(createReadStream(input), child.stdin));
-    if (output) transfers.push(pipeline(child.stdout, createWriteStream(output, { mode: 0o600 })));
+    if (input) transfers.push(pipeline(createReadStream(input), child.stdin).catch(error => error));
+    if (output) transfers.push(pipeline(child.stdout, createWriteStream(output, { mode: 0o600 })).catch(error => error));
     child.on('error', reject);
-    child.on('close', async code => { try { await Promise.all(transfers); if (code !== 0) {
+    child.on('close', async code => { try { const transferErrors = await Promise.all(transfers); if (code !== 0) {
       let safe = diagnostic;
       for (const value of [source, new URL(source).password, decodeURIComponent(new URL(source).password), password, process.env.BACKUP_KEY]) if (value) safe = safe.replaceAll(value, '[secret]');
       safe = safe.replace(/postgres(?:ql)?:\/\/[^\s]+/g, '[database]').replace(/password[=:]\s*[^\s]+/gi, 'password=[secret]');
       throw new Error(`Backup subprocess failed (${code}): ${safe.slice(-2500)}`);
-    } resolveRun(); } catch (error) { reject(error); } });
+    } if (transferErrors.some(Boolean)) throw new Error('Backup stream transfer failed'); resolveRun(); } catch (error) { reject(error); } });
   });
 }
 const quote = name => '"' + name.replaceAll('"', '""') + '"';
@@ -69,7 +69,7 @@ try {
   await writeFile(decrypted, Buffer.concat([decipher.update(saved.subarray(36)), decipher.final()]), { mode: 0o600 });
   await run(['run', '--detach', '--rm', '--name', id, '-e', 'POSTGRES_PASSWORD', '-p', '127.0.0.1:5544:5432', 'postgres:18'], { ...process.env, POSTGRES_PASSWORD: password });
   for (let attempt = 0; attempt < 30; attempt++) {
-    try { await run(['exec', id, 'pg_isready', '-U', 'postgres']); break; }
+    try { await run(['exec', id, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres']); break; }
     catch { if (attempt === 29) throw new Error('Restore database did not start'); await new Promise(r => setTimeout(r, 1000)); }
   }
   await run(['exec', id, 'psql', '-U', 'postgres', '-c', 'CREATE EXTENSION IF NOT EXISTS pg_trgm']);
