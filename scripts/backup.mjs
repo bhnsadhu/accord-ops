@@ -27,12 +27,18 @@ function run(args, env = process.env, { input, output } = {}) {
   return new Promise((resolveRun, reject) => {
     const child = spawn('docker', args, { env, stdio: [input ? 'pipe' : 'ignore', output ? 'pipe' : 'ignore', 'pipe'] });
     // Never print Docker stderr; a driver error may contain connection details.
-    child.stderr.resume();
+    let diagnostic = '';
+    child.stderr.on('data', data => { diagnostic = (diagnostic + data.toString()).slice(-8000); });
     const transfers = [];
     if (input) transfers.push(pipeline(createReadStream(input), child.stdin));
     if (output) transfers.push(pipeline(child.stdout, createWriteStream(output, { mode: 0o600 })));
     child.on('error', reject);
-    child.on('close', async code => { try { await Promise.all(transfers); if (code !== 0) throw new Error(`Backup subprocess failed (${code})`); resolveRun(); } catch (error) { reject(error); } });
+    child.on('close', async code => { try { await Promise.all(transfers); if (code !== 0) {
+      let safe = diagnostic;
+      for (const value of [source, new URL(source).password, decodeURIComponent(new URL(source).password), password, process.env.BACKUP_KEY]) if (value) safe = safe.replaceAll(value, '[secret]');
+      safe = safe.replace(/postgres(?:ql)?:\/\/[^\s]+/g, '[database]').replace(/password[=:]\s*[^\s]+/gi, 'password=[secret]');
+      throw new Error(`Backup subprocess failed (${code}): ${safe.slice(-2500)}`);
+    } resolveRun(); } catch (error) { reject(error); } });
   });
 }
 const quote = name => '"' + name.replaceAll('"', '""') + '"';
