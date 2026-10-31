@@ -73,7 +73,12 @@ try {
     catch { if (attempt === 29) throw new Error('Restore database did not start'); await new Promise(r => setTimeout(r, 1000)); }
   }
   await run(['exec', id, 'psql', '-U', 'postgres', '-c', 'CREATE EXTENSION IF NOT EXISTS pg_trgm']);
-  await run(['run', '--rm', '--network', 'host', '-i', '-e', 'PGHOST', '-e', 'PGPORT', '-e', 'PGUSER', '-e', 'PGPASSWORD', '-e', 'PGDATABASE', '-e', 'PGSSLMODE', 'postgres:18', 'pg_restore', '--exit-on-error', '--single-transaction', '--no-owner', '--no-acl', '--dbname=postgres'], restoreEnv, { input: decrypted });
+  const toc = join(work, 'restore.list');
+  await run(['run', '--rm', '-i', 'postgres:18', 'pg_restore', '--list'], process.env, { input: decrypted, output: toc });
+  // public exists so pg_trgm can be installed before its index operator classes.
+  const list = (await readFile(toc, 'utf8')).split('\n').filter(line => !/^\d+; \d+ \d+ SCHEMA - public /.test(line)).join('\n');
+  await writeFile(toc, list, { mode: 0o600 });
+  await run(['run', '--rm', '--network', 'host', '-v', `${work}:/backup:ro`, '-e', 'PGHOST', '-e', 'PGPORT', '-e', 'PGUSER', '-e', 'PGPASSWORD', '-e', 'PGDATABASE', '-e', 'PGSSLMODE', 'postgres:18', 'pg_restore', '--exit-on-error', '--single-transaction', '--no-owner', '--no-acl', '--use-list=/backup/restore.list', '--dbname=postgres', '/backup/restored.dump'], restoreEnv);
   local = new pg.Pool({ host: '127.0.0.1', port: 5544, user: 'postgres', password, database: 'postgres', max: 1 });
   for (let i = 0; i < tables.length; i++) {
     const t = tables[i]; const count = Number((await local.query(`select count(*) as count from ${quote(t.schemaname)}.${quote(t.tablename)}`)).rows[0].count);
