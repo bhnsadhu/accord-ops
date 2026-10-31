@@ -74,7 +74,7 @@ try {
   }
   await run(['exec', id, 'psql', '-U', 'postgres', '-c', 'CREATE EXTENSION IF NOT EXISTS pg_trgm']);
   const toc = join(work, 'restore.list');
-  await run(['run', '--rm', '-i', 'postgres:18', 'pg_restore', '--list'], process.env, { input: decrypted, output: toc });
+  await run(['run', '--rm', '-v', `${work}:/backup:ro`, 'postgres:18', 'pg_restore', '--list', '/backup/restored.dump'], process.env, { output: toc });
   // public exists so pg_trgm can be installed before its index operator classes.
   const list = (await readFile(toc, 'utf8')).split('\n').filter(line => !/^\d+; \d+ \d+ SCHEMA - public /.test(line)).join('\n');
   await writeFile(toc, list, { mode: 0o600 });
