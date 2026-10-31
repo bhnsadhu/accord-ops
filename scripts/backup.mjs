@@ -12,6 +12,8 @@ const key = Buffer.from(process.env.BACKUP_KEY ?? '', 'base64');
 if (key.length !== 32) throw new Error('BACKUP_KEY must be 32 random bytes encoded as base64');
 const source = process.env.BACKUP_DATABASE_URL;
 if (!source || new URL(source).hostname.includes('-pooler')) throw new Error('A direct BACKUP_DATABASE_URL is required');
+const connection = new URL(source);
+const sourceEnv = { ...process.env, PGHOST: connection.hostname, PGPORT: connection.port || '5432', PGUSER: decodeURIComponent(connection.username), PGPASSWORD: decodeURIComponent(connection.password), PGDATABASE: connection.pathname.slice(1), PGSSLMODE: 'verify-full', PGSSLROOTCERT: 'system', PGCONNECT_TIMEOUT: '10' };
 const out = resolve(process.env.BACKUP_OUTPUT ?? 'backup-output');
 const work = join(out, '.private');
 await mkdir(work, { recursive: true, mode: 0o700 });
@@ -52,7 +54,7 @@ try {
     tables = (await client.query("select schemaname, tablename from pg_tables where schemaname in ('public', 'drizzle') order by schemaname, tablename")).rows;
     counts = [];
     for (const table of tables) counts.push(Number((await client.query(`select count(*) as count from ${quote(table.schemaname)}.${quote(table.tablename)}`)).rows[0].count));
-    await run(['run', '--rm', '--network', 'host', '-e', 'PGDATABASE', 'postgres:18', 'pg_dump', '--format=custom', '--schema=public', '--schema=drizzle', '--no-owner', '--no-acl', `--snapshot=${snapshot}`], { ...process.env, PGDATABASE: source }, { output: dump });
+    await run(['run', '--rm', '--network', 'host', '-e', 'PGHOST', '-e', 'PGPORT', '-e', 'PGUSER', '-e', 'PGPASSWORD', '-e', 'PGDATABASE', '-e', 'PGSSLMODE', '-e', 'PGSSLROOTCERT', '-e', 'PGCONNECT_TIMEOUT', 'postgres:18', 'pg_dump', '--format=custom', '--schema=public', '--schema=drizzle', '--no-owner', '--no-acl', `--snapshot=${snapshot}`], sourceEnv, { output: dump });
     await client.query('commit');
   } finally { client.release(); }
   const plain = await readFile(dump);
